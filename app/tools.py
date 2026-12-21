@@ -13,6 +13,7 @@ class Toolbox:
     def __init__(self, conn: sqlite3.Connection):
         self.conn = conn
         self.fetched: set[str] = set()
+        self.submitted = False
 
     def find_purchase_order(self, po_number: str) -> dict:
         row = self.conn.execute("SELECT * FROM purchase_orders WHERE po_number = ?",
@@ -63,6 +64,7 @@ class Toolbox:
             decision, downgraded = "escalate", True
             reason = f"Approve was not supported by fetched PO, delivery or contract data. {reason}"
         proposal_id = add_proposal(self.conn, invoice_id, decision, reason, evidence, "agent")
+        self.submitted = True
         return {"stored": True, "proposal_id": proposal_id, "decision": decision,
                 "downgraded": downgraded}
 
