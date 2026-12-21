@@ -1,6 +1,6 @@
 # Invoice Discrepancy Agent: Plan
 
-Status: design stage, not yet implemented. All data is synthetic.
+Status: data, tools and agent loop implemented; not yet run against the real model. All data is synthetic.
 
 ## Goal
 

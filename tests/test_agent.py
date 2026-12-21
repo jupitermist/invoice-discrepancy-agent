@@ -1,6 +1,6 @@
 import json
 
-from app.agent import MAX_TOOL_CALLS, TOOLS, investigate
+from app.agent import MAX_TOOL_CALLS, investigate
 from app.proposals import latest_proposal
 from tests.fakes import FakeClient, reply, text, use
 
@@ -88,8 +88,12 @@ def test_bad_tool_arguments_come_back_as_errors_not_crashes(conn):
     assert sent["is_error"] and "bad arguments" in sent["content"]
 
 
-def test_the_model_is_offered_no_approve_or_pay_tool_and_the_request_is_current():
-    assert {t["name"] for t in TOOLS} == {"find_purchase_order", "get_delivery_record",
-                                          "get_contract_price", "get_vendor_emails",
-                                          "submit_proposal"}
-    assert all("temperature" not in t for t in TOOLS)
+def test_the_model_is_offered_no_approve_or_pay_tool_and_the_request_is_current(conn):
+    client = FakeClient([reply(use("submit_proposal", invoice_id="INV-101", decision="hold",
+                                   reason="x", evidence=[]))])
+    investigate(conn, client, "INV-101")
+    request = client.requests[0]
+    assert {t["name"] for t in request["tools"]} == {
+        "find_purchase_order", "get_delivery_record", "get_contract_price", "get_vendor_emails",
+        "submit_proposal"}
+    assert "temperature" not in request
