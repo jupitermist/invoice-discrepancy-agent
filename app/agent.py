@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from .proposals import add_proposal
 from .tools import Toolbox
 
-MODEL = os.environ.get("MODEL", "claude-sonnet-5-5")
+MODEL = os.environ.get("MODEL", "claude-sonnet-5-6")
 MAX_TOOL_CALLS = 6
 
 SYSTEM = """You investigate one supplier invoice that did not match the company's records, \
