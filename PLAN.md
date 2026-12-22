@@ -1,6 +1,6 @@
 # Invoice Discrepancy Agent: Plan
 
-Status: data, tools and agent loop implemented; not yet run against the real model. All data is synthetic.
+Status: agent loop and evaluation implemented; first evaluation run recorded. All data is synthetic.
 
 ## Goal
 
@@ -146,7 +146,7 @@ file, so the host needs no persistent storage.
 ## Stack
 
 Python, FastAPI, SQLite, one HTML page, Anthropic API (tool-use loop), one Docker container.
-Baseline model: Sonnet 5.5.
+Baseline model: Sonnet 5.6.
 
 ## Deployment
 
