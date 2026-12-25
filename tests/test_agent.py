@@ -43,6 +43,40 @@ def test_unfetched_approve_is_downgraded_by_the_code(conn):
     assert latest_proposal(conn, "INV-104")["decision"] == "escalate"
 
 
+def test_limit_is_eight_calls_and_the_prompt_says_so():
+    from app.agent import SYSTEM
+    assert MAX_TOOL_CALLS == 8 and "at most 8 tool calls" in SYSTEM
+
+
+def test_agent_can_find_a_duplicate_and_bank_difference_then_hold_or_escalate(conn):
+    client = FakeClient([
+        reply(use("find_related_invoices", vendor="Aoba Office Supply")),
+        reply(use("submit_proposal", invoice_id="INV-109", decision="hold",
+                  reason="Duplicate of INV-004.", evidence=["invoices:Aoba Office Supply"])),
+    ])
+    run_id = investigate(conn, client, "INV-109")
+    assert trace(conn, run_id) == ["find_related_invoices", "submit_proposal"]
+    assert latest_proposal(conn, "INV-109")["decision"] == "hold"
+    client = FakeClient([
+        reply(use("get_vendor_record", vendor="Aoba Office Supply")),
+        reply(use("submit_proposal", invoice_id="INV-110", decision="escalate",
+                  reason="Bank account differs.", evidence=["vendor:Aoba Office Supply"])),
+    ])
+    investigate(conn, client, "INV-110")
+    assert latest_proposal(conn, "INV-110")["decision"] == "escalate"
+
+
+def test_agent_approve_for_a_duplicate_is_blocked_end_to_end(conn):
+    client = FakeClient([
+        reply(use("find_purchase_order", po_number="PO-1012")),
+        reply(use("submit_proposal", invoice_id="INV-109", decision="approve",
+                  reason="Matches the PO.", evidence=["po:PO-1012"])),
+    ])
+    investigate(conn, client, "INV-109")
+    proposal = latest_proposal(conn, "INV-109")
+    assert (proposal["decision"], proposal["created_by"]) == ("escalate", "agent")
+
+
 def test_tool_call_limit_stops_the_loop_and_escalates(conn):
     looping = [reply(use("find_purchase_order", f"t{i}", po_number="PO-1001"))
                for i in range(MAX_TOOL_CALLS + 3)]
@@ -95,5 +129,5 @@ def test_the_model_is_offered_no_approve_or_pay_tool_and_the_request_is_current(
     request = client.requests[0]
     assert {t["name"] for t in request["tools"]} == {
         "find_purchase_order", "get_delivery_record", "get_contract_price", "get_vendor_emails",
-        "submit_proposal"}
+        "get_vendor_record", "find_related_invoices", "submit_proposal"}
     assert "temperature" not in request

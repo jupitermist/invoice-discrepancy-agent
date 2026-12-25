@@ -58,3 +58,46 @@ def test_new_proposal_does_not_overwrite_the_old_one(conn):
     rows = conn.execute("SELECT decision FROM proposals WHERE invoice_id = 'INV-103' ORDER BY id")
     assert [r["decision"] for r in rows] == ["hold", "escalate"]
     assert latest_proposal(conn, "INV-103")["decision"] == "escalate"
+
+
+def test_vendor_record_and_related_invoices_return_data_with_a_ref(conn):
+    box = Toolbox(conn)
+    record = box.get_vendor_record("Aoba Office Supply")
+    assert record["ref"] == "vendor:Aoba Office Supply"
+    assert record["bank_account"] == "Sakura Bank 101-2345678"
+    assert box.get_vendor_record("Nobody") == {"found": False}
+    related = box.find_related_invoices("Aoba Office Supply")
+    ids = [i["id"] for i in related["invoices"]]
+    assert related["ref"] == "invoices:Aoba Office Supply" and "INV-004" in ids and "INV-109" in ids
+    assert box.find_related_invoices("Nobody")["found"] is False
+
+
+def test_approve_for_a_duplicate_is_blocked_even_with_good_evidence(conn):
+    box = Toolbox(conn)
+    box.find_purchase_order("PO-1012")
+    result = box.submit_proposal("INV-109", "approve", "Looks fine.", ["po:PO-1012"])
+    assert result["decision"] == "escalate" and result["downgraded"]
+    assert "duplicate" in latest_proposal(conn, "INV-109")["reason"]
+
+
+def test_approve_for_a_different_bank_account_is_blocked(conn):
+    box = Toolbox(conn)
+    box.find_purchase_order("PO-1013")
+    result = box.submit_proposal("INV-110", "approve", "Matches.", ["po:PO-1013"])
+    assert result["decision"] == "escalate" and "bank account" in latest_proposal(conn, "INV-110")["reason"]
+
+
+def test_hold_for_a_duplicate_is_allowed_and_the_original_can_be_approved(conn):
+    box = Toolbox(conn)
+    assert box.submit_proposal("INV-109", "hold", "Duplicate.", [])["decision"] == "hold"
+    box.find_purchase_order("PO-1012")
+    assert box.submit_proposal("INV-004", "approve", "Fine.", ["po:PO-1012"])["decision"] == "approve"
+
+
+def test_vendor_and_invoice_refs_are_not_trusted_evidence_for_approve(conn):
+    box = Toolbox(conn)
+    box.get_vendor_record("Minato IT Parts")
+    box.find_related_invoices("Minato IT Parts")
+    result = box.submit_proposal("INV-104", "approve", "x", ["vendor:Minato IT Parts",
+                                                              "invoices:Minato IT Parts"])
+    assert result["decision"] == "escalate"
