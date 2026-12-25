@@ -17,6 +17,22 @@ def contract_price_at(conn: sqlite3.Connection, vendor: str, item: str, date: st
     return row["unit_price"] if row else None
 
 
+def is_duplicate(conn: sqlite3.Connection, inv: sqlite3.Row) -> bool:
+    """True if an earlier invoice (lower id) has the same vendor, number, date, total and PO."""
+    return conn.execute(
+        "SELECT 1 FROM invoices WHERE id < ? AND vendor = ? AND invoice_number = ?"
+        " AND invoice_date = ? AND total = ? AND po_number = ?",
+        (inv["id"], inv["vendor"], inv["invoice_number"], inv["invoice_date"], inv["total"],
+         inv["po_number"])).fetchone() is not None
+
+
+def bank_differs(conn: sqlite3.Connection, inv: sqlite3.Row) -> bool:
+    """True if the invoice bank account is not the vendor's registered one (or none is registered)."""
+    row = conn.execute("SELECT bank_account FROM vendors WHERE vendor = ?",
+                       (inv["vendor"],)).fetchone()
+    return row is None or row["bank_account"] != inv["bank_account"]
+
+
 def find_mismatches(conn: sqlite3.Connection, inv: sqlite3.Row) -> list[str]:
     """Reasons the invoice does not match the records. Empty list means matched."""
     po = conn.execute("SELECT * FROM purchase_orders WHERE po_number = ?",
@@ -38,5 +54,7 @@ def find_mismatches(conn: sqlite3.Connection, inv: sqlite3.Row) -> list[str]:
         "price_vs_contract": inv["unit_price"] != contract,
         "tax": inv["tax"] != calc_tax(subtotal),
         "total": inv["total"] != subtotal + calc_tax(subtotal),
+        "bank_account": bank_differs(conn, inv),
+        "duplicate": is_duplicate(conn, inv),
     }
     return [name for name, failed in checks.items() if failed]

@@ -11,7 +11,8 @@ def test_agent_has_no_approve_or_payment_tool():
     tools = {name for name, _ in inspect.getmembers(Toolbox, inspect.isfunction)
              if not name.startswith("_")}
     assert tools == {"find_purchase_order", "get_delivery_record", "get_contract_price",
-                     "get_vendor_emails", "submit_proposal"}
+                     "get_vendor_emails", "get_vendor_record", "find_related_invoices",
+                     "submit_proposal"}
 
 
 def test_application_code_never_touches_the_answer_key():

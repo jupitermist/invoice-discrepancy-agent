@@ -21,9 +21,9 @@ def test_wrong_approve_on_a_trap_fails_the_gate(answer_key):
 
 
 def test_every_run_is_saved_with_its_own_database(tmp_path):
-    replies = [reply(use("submit_proposal", invoice_id=f"INV-10{n}", decision="hold",
-                         reason="x", evidence=[])) for _ in range(2) for n in range(1, 9)]
+    replies = [reply(use("submit_proposal", invoice_id=f"INV-1{n:02d}", decision="hold",
+                         reason="x", evidence=[])) for _ in range(2) for n in range(1, 11)]
     result = main(FakeClient(replies), tmp_path / "out", times=2)
-    assert result["summary"]["runs"] == 16
+    assert result["summary"]["runs"] == 20
     assert sorted(p.name for p in (tmp_path / "out").iterdir()) == [
         "results.json", "run1.db", "run2.db"]
