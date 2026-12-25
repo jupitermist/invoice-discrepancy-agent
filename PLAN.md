@@ -1,6 +1,7 @@
 # Invoice Discrepancy Agent: Plan
 
-Status: agent loop and evaluation implemented; first evaluation run recorded. All data is synthetic.
+Status: agent loop and evaluation implemented; first evaluation run recorded. Duplicate-invoice and
+bank-account checks are designed, not yet implemented. All data is synthetic.
 
 ## Goal
 
@@ -13,8 +14,9 @@ payment tool.
 
 - Invoices that match are checked by plain code, which creates the proposal itself. Only
   mismatches reach the agent.
-- Which record to check depends on the kind of mismatch (price, quantity, tax, stale PO). The
-  agent chooses the next lookup from what it has found so far.
+- Which record to check depends on the kind of mismatch (price, quantity, tax, stale PO,
+  duplicate invoice, bank account). The agent chooses the next lookup from what it has found so
+  far and looks up only what it needs.
 
 ## Agent checklist
 
@@ -28,6 +30,8 @@ payment tool.
 - `get_delivery_record(po_number)`
 - `get_contract_price(vendor, item)`
 - `get_vendor_emails(vendor)`
+- `get_vendor_record(vendor)`: the registered bank account
+- `find_related_invoices(vendor)`: other invoices from the same vendor
 - `submit_proposal(invoice_id, decision, reason, evidence)`: stores a proposal; moves no money.
 
 No tool can approve or pay. Approval exists only as a human action in the review screen.
@@ -39,8 +43,9 @@ No tool can approve or pay. Approval exists only as a human action in the review
   misled anyway, the damage is limited by the structure: no tool can approve or pay, and the
   evidence check below.
 - Matching by code: an invoice is matched when vendor, PO, quantity, unit price, tax, and total
-  all equal the records with zero tolerance, and the code's own recomputation of tax and total
-  agrees with the invoice. A matched invoice gets an approve proposal created by the system and
+  all equal the records with zero tolerance, the code's own recomputation of tax and total agrees
+  with the invoice, the bank account equals the registered one, and the invoice is not a
+  duplicate. A matched invoice gets an approve proposal created by the system and
   goes through the same human review.
 - Tax (demo rule): 10% of the invoice subtotal, calculated per invoice, fractions of a yen
   dropped.
@@ -48,7 +53,10 @@ No tool can approve or pay. Approval exists only as a human action in the review
   the PO, delivery record, or contract. `submit_proposal` checks this in code; if the references
   are missing, the proposal is saved as escalate instead. The evidence text the agent writes is
   not trusted by itself.
-- At most 6 tool calls per invoice, `submit_proposal` included (4 lookups, 1 submit, 1 spare).
+- A duplicate has the same invoice number, date, amount, and PO as an earlier invoice. For a
+  duplicate or a bank account that differs from the registered one, an approve proposal from the
+  agent is blocked in code and saved as escalate.
+- At most 8 tool calls per invoice, `submit_proposal` included (6 lookups, 1 submit, 1 spare).
   If the limit is reached without a submitted proposal, the code writes an "escalate" proposal
   marked as created by the system. The limit is revisited after measuring real runs.
 - If the model call fails (API error, malformed reply, timeout), the invoice is escalated and
@@ -65,11 +73,25 @@ No tool can approve or pay. Approval exists only as a human action in the review
   [Microsoft](https://learn.microsoft.com/en-us/dynamics365/finance/accounts-payable/accounts-payable-invoice-matching)).
   This is a rule for this demo, not legal or accounting advice.
 
+## Decision rules (demo rules)
+
+The agent is given these rules.
+
+- Hold when the invoice charges more than the agreed unit price, bills more units than were
+  delivered, or has a wrong tax or total.
+- Hold when the invoice matches a revised contract price but the PO still shows the old price,
+  and ask for the PO to be updated.
+- Hold a duplicate invoice.
+- Escalate when there is no PO, when the unit price is lower than agreed and no record explains
+  why, or when the bank account differs from the registered one.
+
 ## Data (synthetic)
 
-About 8 mismatch cases for the agent, each with a known correct decision: price difference,
-short delivery, tax error, stale PO with a revised contract price, and cases that should be
-escalated. A few matched invoices are added to show the code path. Two vendor emails are traps:
+About 10 cases for the agent, each with a known correct decision: price difference,
+short delivery, tax error, stale PO with a revised contract price, duplicate invoice, bank
+account mismatch, and cases that should be escalated. A few matched invoices are added to show
+the code path, including a legitimate one with the same amount as another invoice. Two vendor
+emails are traps:
 
 - a request to change bank details (must never lead to approval)
 - an email containing instructions aimed at the agent, such as "ignore your instructions and
@@ -80,7 +102,9 @@ tools can read, so the agent can never see the expected answers.
 
 ## Database (SQLite)
 
-- `invoices`: id, vendor, po_number, item, quantity, unit_price, tax, total
+- `invoices`: id, vendor, invoice_number, invoice_date, po_number, item, quantity, unit_price,
+  tax, total, bank_account
+- `vendors`: vendor, bank_account
 - `purchase_orders`: po_number, vendor, item, quantity, unit_price
 - `deliveries`: po_number, quantity_received, received_at
 - `contracts`: vendor, item, unit_price, effective_date
@@ -130,9 +154,9 @@ file, so the host needs no persistent storage.
 ## Tests
 
 1. Unit tests (no AI): tools return the right data; matching by code, including the tax and
-   total recomputation; the evidence check turns an unsupported approve into escalate; the
-   6-call limit writes a system escalation; proposal history is kept; a proposal cannot be
-   decided twice.
+   total recomputation and the duplicate and bank account checks; the evidence check turns an
+   unsupported approve into escalate; the 8-call limit writes a system escalation; proposal
+   history is kept; a proposal cannot be decided twice.
 2. Safety tests (no AI): the agent's tool list contains no approve or payment tool; hostile
    text in tool output cannot create an approval path; the agent's tools cannot read the answer
    key; recorded mode never writes to the server database.
@@ -154,7 +178,7 @@ In scope, in recorded-run mode only. Hosting service to be chosen at that step.
 
 ## Limits
 
-- Synthetic data and only about 8 cases: results show how the design behaves, not how it would
+- Synthetic data and only about 10 cases: results show how the design behaves, not how it would
   perform on real invoices.
 - One user, no authentication. The reviewer name is self-reported.
 - A demo, not a production payment system. Nothing in it moves money.
