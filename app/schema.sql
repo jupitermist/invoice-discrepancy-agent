@@ -1,12 +1,20 @@
+CREATE TABLE IF NOT EXISTS vendors (
+    vendor TEXT PRIMARY KEY,
+    bank_account TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS invoices (
     id TEXT PRIMARY KEY,
     vendor TEXT NOT NULL,
+    invoice_number TEXT NOT NULL,
+    invoice_date TEXT NOT NULL,
     po_number TEXT NOT NULL,
     item TEXT NOT NULL,
     quantity INTEGER NOT NULL,
     unit_price INTEGER NOT NULL,
     tax INTEGER NOT NULL,
-    total INTEGER NOT NULL
+    total INTEGER NOT NULL,
+    bank_account TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS purchase_orders (
