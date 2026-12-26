@@ -1,7 +1,6 @@
 # Invoice Discrepancy Agent: Plan
 
-Status: agent loop and evaluation implemented; first evaluation run recorded. Duplicate-invoice and
-bank-account checks are designed, not yet implemented. All data is synthetic.
+Status: agent loop, duplicate-invoice and bank-account checks, and evaluation implemented; evaluation results recorded. All data is synthetic.
 
 ## Goal
 
