@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Invoice Discrepancy Review</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --line: #d9dde3; --muted: #5d6673; --accent: #1f4e8c; --diff: #fff1c2; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, sans-serif; color: #1c2127; background: #f5f6f8; }
+  header { padding: 14px 24px; background: #fff; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 20px; margin: 0; }
+  h2 { font-size: 17px; margin: 0 0 8px; }
+  h3 { font-size: 14px; margin: 0 0 6px; }
+  p { margin: 4px 0; }
+  .muted { color: var(--muted); }
+  .bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 8px; }
+  main { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px; padding: 16px 24px; }
+  @media (max-width: 800px) { main { grid-template-columns: minmax(0, 1fr); } }
+  section { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 16px;
+            margin-bottom: 16px; }
+  button { font: inherit; padding: 6px 14px; border: 1px solid var(--line); border-radius: 6px;
+           background: #fff; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  input { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; }
+  #list button { display: block; width: 100%; text-align: left; margin-bottom: 6px; }
+  #list button[aria-current="true"] { border-color: var(--accent); box-shadow: inset 3px 0 var(--accent); }
+  .tag { display: inline-block; border: 1px solid var(--line); border-radius: 4px; padding: 0 6px;
+         font-size: 12px; margin-right: 4px; overflow-wrap: anywhere; }
+  .approve { background: #e3f2e6; } .hold { background: var(--diff); } .escalate { background: #fde2e0; }
+  .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
+  td.differs { background: var(--diff); font-weight: 600; }
+  td small { display: block; font-weight: 400; color: var(--muted); }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f5f6f8; border-radius: 6px;
+        padding: 8px 10px; margin: 4px 0 12px; font-size: 13px; }
+  #error { color: #a4211b; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Invoice Discrepancy Review</h1>
+  <p class="muted">The agent only proposes. A person decides. Nothing here moves money. All data is synthetic.</p>
+  <p id="banner"></p>
+  <div class="bar">
+    <label>Reviewer name <input id="reviewer" maxlength="100" autocomplete="name"></label>
+    <button id="reset" hidden>Reset demo</button>
+    <span id="error" role="alert"></span>
+  </div>
+</header>
+<main>
+  <nav id="list" aria-label="Invoices"></nav>
+  <div id="detail"></div>
+</main>
+<script>
+"use strict";
+// Record text is only ever added as text nodes, never parsed as HTML.
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children.filter(c => c !== null && c !== false));
+  return node;
+}
+const $ = id => document.getElementById(id);
+const money = v => typeof v === "number" ? v.toLocaleString("en-US") : v;
+const title = s => s[0].toUpperCase() + s.slice(1);
+const MISMATCHES = {
+  no_po: "no purchase order", vendor: "vendor differs from PO", item: "item differs from PO",
+  quantity_vs_po: "quantity differs from PO", quantity_vs_delivery: "quantity differs from delivery",
+  price_vs_po: "unit price differs from PO", price_vs_contract: "unit price differs from contract",
+  tax: "tax is wrong", total: "total is wrong",
+  bank_account: "bank account is not the registered one", duplicate: "duplicate invoice",
+};
+let mode, invoices, selected, storeKey;
+
+async function api(path, body, method = body ? "POST" : "GET") {
+  const response = await fetch(path, { method,
+    headers: body ? { "Content-Type": "application/json" } : {},
+    body: body ? JSON.stringify(body) : undefined });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Request failed.");
+  return data;
+}
+
+// Recorded mode keeps reviews in this browser only.
+const saved = () => JSON.parse(localStorage.getItem(storeKey) || "{}");
+const reviewOf = inv => mode.mode === "live" || !inv.proposal ? inv.review : saved()[inv.proposal.id];
+
+async function decide(inv, outcome) {
+  const reviewer = $("reviewer").value.trim();
+  if (!reviewer) { $("reviewer").focus(); throw new Error("Type a reviewer name first."); }
+  if (mode.mode === "live") {
+    await api(`/api/proposals/${inv.proposal.id}/${outcome === "approved" ? "approve" : "reject"}`,
+              { reviewer });
+  } else if (!reviewOf(inv)) {
+    localStorage.setItem(storeKey, JSON.stringify({ ...saved(),
+      [inv.proposal.id]: { outcome, reviewer, decided_at: new Date().toISOString() } }));
+  }
+  await refresh();
+}
+
+// Run a user action, showing its error in the header.
+async function act(task) {
+  $("error").textContent = "";
+  try { await task(); } catch (e) { $("error").textContent = e.message; }
+}
+
+function decisionTag(inv) {
+  const d = inv.proposal && inv.proposal.decision;
+  return el("span", { className: `tag ${d || ""}` }, d ? `Proposal: ${d}` : "Not investigated");
+}
+
+function renderList() {
+  $("list").replaceChildren(...invoices.map(inv => {
+    const review = reviewOf(inv);
+    const button = el("button", { onclick: () => act(() => show(inv.id)) },
+      el("div", {}, el("strong", {}, inv.id), ` ${inv.vendor}`),
+      el("div", { className: "muted" }, `JPY ${money(inv.total)}`),
+      decisionTag(inv),
+      el("span", { className: "tag" }, review ? `Review: ${review.outcome}` : "Review: pending"));
+    button.setAttribute("aria-current", inv.id === selected);
+    return button;
+  }));
+}
+
+function proposalSection(inv) {
+  const p = inv.proposal, review = reviewOf(inv);
+  const investigate = mode.mode === "live" && inv.needs_agent && el("button", {
+    onclick: event => act(async () => {
+      event.target.disabled = true;
+      event.target.textContent = "Investigating...";
+      try { await api(`/api/invoices/${inv.id}/investigate`, undefined, "POST"); }
+      finally { await refresh(); }
+    }),
+  }, p ? "Investigate again" : "Investigate");
+  const heading = el("h2", {}, `${inv.id}: ${inv.vendor}, invoice ${inv.invoice_number}`);
+  const about = el("p", { className: "muted" },
+    `${inv.item}. Dated ${inv.invoice_date}. ${inv.po_number}. Total JPY ${money(inv.total)}.`);
+  if (!p) return el("section", {}, heading, about, el("p", {}, "No proposal yet."), investigate);
+  const by = p.created_by === "agent" ? "the agent" : "the system (code, not the model)";
+  return el("section", {}, heading, about,
+    el("p", {}, decisionTag(inv), ` Proposed by ${by}.`),
+    el("p", { className: "text" }, p.reason),
+    el("p", {}, el("strong", {}, "Evidence: "),
+      ...p.evidence.map(ref => el("span", { className: "tag" }, ref)),
+      p.evidence.length ? null : "none"),
+    review
+      ? el("p", { className: "text" }, el("strong", {}, `Proposal ${review.outcome}`),
+          ` by ${review.reviewer} at ${new Date(review.decided_at).toLocaleString("en-US")}.`)
+      : el("p", {},
+          el("button", { className: "primary", onclick: () => act(() => decide(inv, "approved")) },
+             "Approve proposal"), " ",
+          el("button", { onclick: () => act(() => decide(inv, "rejected")) }, "Reject proposal")),
+    investigate);
+}
+
+function comparisonSection(data) {
+  const keys = Object.keys(data.columns);
+  const cell = (row, key) => {
+    if (!(key in row.values)) return el("td", { className: "muted" }, "-");
+    const differs = row.differs.includes(key) || (key === "invoice" && row.differs.length > 0);
+    return el("td", { className: differs ? "differs" : "" },
+      String(row.values[key] === null ? "no record" : money(row.values[key])),
+      differs && el("small", {}, "differs"));
+  };
+  const dup = data.duplicate_of;
+  return el("section", {},
+    el("h3", {}, "Comparison (built by code from the records)"),
+    el("p", {}, data.mismatches.length
+      ? `Code check found: ${data.mismatches.map(m => MISMATCHES[m] || m).join("; ")}.`
+      : "Code check found no mismatch."),
+    dup && el("p", { className: "text" }, el("strong", {}, `Repeats ${dup.id}: `),
+      `same invoice number ${dup.invoice_number}, date ${dup.invoice_date}, ` +
+      `total JPY ${money(dup.total)} and ${dup.po_number}.`),
+    el("div", { className: "scroll" }, el("table", {},
+      el("thead", {}, el("tr", {}, el("th", {}, "Field"),
+        ...keys.map(k => el("th", {}, data.columns[k])))),
+      el("tbody", {}, ...data.rows.map(row =>
+        el("tr", {}, el("th", {}, row.label), ...keys.map(k => cell(row, k))))))));
+}
+
+function traceSection(inv, steps) {
+  const runs = [...new Set(steps.map(s => s.run_id))];
+  const json = value => el("pre", {}, JSON.stringify(value, null, 2));
+  return el("section", {},
+    el("h3", {}, "Agent trace"),
+    !steps.length && el("p", { className: "muted" }, inv.needs_agent
+      ? "No tool calls are recorded."
+      : "Matched by code. The agent was not run."),
+    ...runs.flatMap((run, i) => {
+      const mine = steps.filter(s => s.run_id === run);
+      const current = inv.proposal && mine.some(s => s.result.proposal_id === inv.proposal.id);
+      return [
+        runs.length > 1 && el("h3", {}, `Run ${i + 1}${current ? " (shown proposal)" : ""}`),
+        ...mine.map(s => el("div", {},
+          el("strong", {}, `${s.step_no}. ${s.tool}`),
+          el("div", { className: "muted" }, "Called with"), json(s.arguments),
+          el("div", { className: "muted" }, "Returned"), json(s.result))),
+      ].filter(Boolean);
+    }));
+}
+
+async function show(id) {
+  selected = id;
+  renderList();
+  const [comparison, steps] = await Promise.all(
+    ["comparison", "trace"].map(part => api(`/api/invoices/${id}/${part}`)));
+  if (selected !== id) return;
+  const inv = invoices.find(i => i.id === id);
+  $("detail").replaceChildren(
+    proposalSection(inv), comparisonSection(comparison), traceSection(inv, steps));
+}
+
+async function refresh() {
+  invoices = await api("/api/invoices");
+  await show(selected || (invoices.find(i => i.needs_agent) || invoices[0]).id);
+}
+
+act(async () => {
+  mode = await api("/api/mode");
+  storeKey = `reviews:${mode.date}:${mode.prompt_version}`;
+  const recorded = mode.mode === "recorded";
+  $("banner").textContent = recorded
+    ? `Recorded run. Model: ${mode.model}. Date: ${mode.date}. Prompt version: ${mode.prompt_version}. ` +
+      "Your reviews stay in this browser."
+    : `Live mode. Model: ${mode.model}. Investigating calls the API and costs money.`;
+  $("reset").hidden = !recorded;
+  $("reset").onclick = () => act(async () => { localStorage.removeItem(storeKey); await refresh(); });
+  await refresh();
+});
+</script>
+</body>
+</html>

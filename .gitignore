@@ -3,3 +3,4 @@ __pycache__/
 .pytest_cache/
 .env
 *.db
+!evaluation/results/20261226-055526/run1.db

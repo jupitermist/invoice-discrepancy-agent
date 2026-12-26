@@ -134,6 +134,8 @@ side by side from the invoice, the PO, the delivery record, the contract, and th
 Values that differ are highlighted, and a duplicate shows the earlier invoice it repeats. The
 table is built by code from the records, not by the model, so the reviewer can check the agent's
 reason against it.
+Tax and total have no source record, so they are compared with a recalculation from the
+invoice's quantity and unit price.
 
 ## Configuration
 

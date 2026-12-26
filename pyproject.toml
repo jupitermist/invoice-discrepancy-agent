@@ -5,10 +5,15 @@ description = "An AI agent that investigates invoice mismatches and proposes a d
 requires-python = ">=3.12"
 dependencies = [
     "anthropic>=2.23.0",
+    "fastapi>=0.168.5",
+    "uvicorn>=0.58.0",
 ]
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = [
+    "httpx2>=2.18.1",
+    "pytest>=8",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

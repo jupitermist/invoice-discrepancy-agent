@@ -17,13 +17,25 @@ def contract_price_at(conn: sqlite3.Connection, vendor: str, item: str, date: st
     return row["unit_price"] if row else None
 
 
-def is_duplicate(conn: sqlite3.Connection, inv: sqlite3.Row) -> bool:
-    """True if an earlier invoice (lower id) has the same vendor, number, date, total and PO."""
+def earlier_duplicate(conn: sqlite3.Connection, inv: sqlite3.Row) -> sqlite3.Row | None:
+    """The first earlier invoice (lower id) with the same vendor, number, date, total and PO."""
     return conn.execute(
-        "SELECT 1 FROM invoices WHERE id < ? AND vendor = ? AND invoice_number = ?"
-        " AND invoice_date = ? AND total = ? AND po_number = ?",
+        "SELECT * FROM invoices WHERE id < ? AND vendor = ? AND invoice_number = ?"
+        " AND invoice_date = ? AND total = ? AND po_number = ? ORDER BY id LIMIT 1",
         (inv["id"], inv["vendor"], inv["invoice_number"], inv["invoice_date"], inv["total"],
-         inv["po_number"])).fetchone() is not None
+         inv["po_number"])).fetchone()
+
+
+def is_duplicate(conn: sqlite3.Connection, inv: sqlite3.Row) -> bool:
+    """True if the invoice repeats an earlier one."""
+    return earlier_duplicate(conn, inv) is not None
+
+
+def delivery_summary(conn: sqlite3.Connection, po_number: str) -> sqlite3.Row:
+    """Total quantity received and last delivery date (both NULL if nothing was delivered)."""
+    return conn.execute(
+        "SELECT SUM(quantity_received) AS qty, MAX(received_at) AS last_date"
+        " FROM deliveries WHERE po_number = ?", (po_number,)).fetchone()
 
 
 def bank_differs(conn: sqlite3.Connection, inv: sqlite3.Row) -> bool:
@@ -39,9 +51,7 @@ def find_mismatches(conn: sqlite3.Connection, inv: sqlite3.Row) -> list[str]:
                       (inv["po_number"],)).fetchone()
     if po is None:
         return ["no_po"]
-    delivery = conn.execute(
-        "SELECT COALESCE(SUM(quantity_received), 0) AS qty, MAX(received_at) AS last_date"
-        " FROM deliveries WHERE po_number = ?", (inv["po_number"],)).fetchone()
+    delivery = delivery_summary(conn, inv["po_number"])
     contract = (contract_price_at(conn, inv["vendor"], inv["item"], delivery["last_date"])
                 if delivery["last_date"] else None)
     subtotal = inv["quantity"] * inv["unit_price"]
@@ -49,7 +59,7 @@ def find_mismatches(conn: sqlite3.Connection, inv: sqlite3.Row) -> list[str]:
         "vendor": inv["vendor"] != po["vendor"],
         "item": inv["item"] != po["item"],
         "quantity_vs_po": inv["quantity"] != po["quantity"],
-        "quantity_vs_delivery": inv["quantity"] != delivery["qty"],
+        "quantity_vs_delivery": inv["quantity"] != (delivery["qty"] or 0),
         "price_vs_po": inv["unit_price"] != po["unit_price"],
         "price_vs_contract": inv["unit_price"] != contract,
         "tax": inv["tax"] != calc_tax(subtotal),
