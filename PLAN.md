@@ -117,6 +117,7 @@ tools can read, so the agent can never see the expected answers.
 
 - `GET /api/invoices`: invoices with their latest proposal and review state
 - `GET /api/invoices/{id}/trace`: the agent's steps for that invoice
+- `GET /api/invoices/{id}/comparison`: the values for the comparison table
 - `POST /api/invoices/{id}/investigate`: run the agent (live mode only)
 - `GET /api/proposals?status=pending`
 - `POST /api/proposals/{id}/approve` and `/reject`, body: `{reviewer}` (live mode only)
@@ -127,6 +128,12 @@ tools can read, so the agent can never see the expected answers.
 A list of proposals with the agent's reason and evidence. The reviewer types a name, then
 approves or rejects each proposal. The outcome, the reviewer name, and the time are stored. The
 screen shows the agent's trace: each tool call, what came back, and how it led to the proposal.
+
+Each invoice also has a comparison table: quantity, unit price, tax, total, and bank account,
+side by side from the invoice, the PO, the delivery record, the contract, and the vendor record.
+Values that differ are highlighted, and a duplicate shows the earlier invoice it repeats. The
+table is built by code from the records, not by the model, so the reviewer can check the agent's
+reason against it.
 
 ## Configuration
 
