@@ -182,7 +182,7 @@ Baseline model: Sonnet 5.6.
 
 ## Deployment
 
-In scope, in recorded-run mode only. Hosting service to be chosen at that step.
+In scope, in recorded-run mode only. Hosted on Fly.io.
 
 ## Limits
 

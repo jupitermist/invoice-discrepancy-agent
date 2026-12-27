@@ -1,0 +1,10 @@
+# Exclude everything, then allow only what the image needs.
+*
+!pyproject.toml
+!uv.lock
+!app
+!evaluation/results/20261226-055526/results.json
+!evaluation/results/20261226-055526/run1.db
+**/__pycache__
+**/.env*
+app/**/*.db
