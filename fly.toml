@@ -1,20 +1,26 @@
-# No app name yet: it is chosen when the Fly app is created.
-primary_region = "nrt"
+# fly.toml app configuration file generated for invoice-discrepancy-agent on 2026-12-27T14:52:36+09:00
+#
+# See https://docs.fly.io/reference/configuration for information about how to use this file.
+#
 
+app = 'invoice-discrepancy-agent'
+primary_region = 'nrt'
+
+[build]
 [http_service]
   internal_port = 8080
   force_https = true
-  auto_stop_machines = "stop"
+  auto_stop_machines = 'stop'
   auto_start_machines = true
   min_machines_running = 0
 
   [[http_service.checks]]
-    method = "GET"
-    path = "/api/health"
-    interval = "30s"
-    timeout = "5s"
-    grace_period = "10s"
+    interval = '30s'
+    timeout = '5s'
+    grace_period = '10s'
+    method = 'GET'
+    path = '/api/health'
 
 [[vm]]
-  size = "shared-cpu-1x"
-  memory = "256mb"
+  size = 'shared-cpu-1x'
+  memory = '256mb'

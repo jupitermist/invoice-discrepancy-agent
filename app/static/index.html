@@ -195,8 +195,8 @@ function traceSection(inv, steps) {
       const current = inv.proposal && mine.some(s => s.result.proposal_id === inv.proposal.id);
       return [
         runs.length > 1 && el("h3", {}, `Run ${i + 1}${current ? " (shown proposal)" : ""}`),
-        ...mine.map(s => el("div", {},
-          el("strong", {}, `${s.step_no}. ${s.tool}`),
+        ...mine.map(s => el("details", {},
+          el("summary", {}, el("strong", {}, `${s.step_no}. ${s.tool}`)),
           el("div", { className: "muted" }, "Called with"), json(s.arguments),
           el("div", { className: "muted" }, "Returned"), json(s.result))),
       ].filter(Boolean);
